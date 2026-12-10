@@ -1,12 +1,17 @@
 {
-  "name": "neon-arena",
+  "name": "drone-park",
   "version": "1.0.0",
-  "description": "Multiplayer neon spaceship arena",
+  "description": "Drone Park: a 3D battlegrounds hangout game you can play with friends",
   "main": "server.js",
-  "scripts": { "start": "node server.js" },
-  "engines": { "node": ">=18" },
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
   "dependencies": {
     "express": "^4.19.2",
-    "socket.io": "^4.7.5"
+    "socket.io": "^4.7.5",
+    "three": "0.128.0"
   }
 }

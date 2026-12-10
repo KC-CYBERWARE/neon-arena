@@ -1,138 +1,109 @@
-const express = require('express');
+// Drone Park multiplayer server.
+// The game runs in each browser. This server passes messages between players,
+// picks a "host" (the player who has been connected longest) who runs the bots
+// and decides when buildings fall, and hands that job to someone else if the host leaves.
+
+const path = require('path');
 const http = require('http');
+const express = require('express');
 const { Server } = require('socket.io');
+
+const PORT = process.env.PORT || 3000;
+const MAX_PLAYERS = 16;
 
 const app = express();
 const server = http.createServer(app);
-const io = new Server(server);
-app.use(express.static('public'));
+const io = new Server(server, { maxHttpBufferSize: 1e6, pingInterval: 10000, pingTimeout: 20000 });
 
-// ---- Game constants ----
-const W = 1600, H = 1000;
-const TICK = 60, SEND_RATE = 30;
-const TURN = 4.2, THRUST = 520, REVERSE = 300, DRAG = 0.985, MAX_SPEED = 520;
-const BULLET_SPEED = 900, BULLET_LIFE = 1.1, FIRE_COOLDOWN = 0.22;
-const SHIP_R = 16, MAX_HP = 3, RESPAWN_TIME = 2.5, SPAWN_SHIELD = 2;
-const COLORS = ['#00f0ff', '#ff2bd6', '#7cff4f', '#ffb000', '#9d7bff', '#ff4f5e', '#4fffc4', '#fff04f'];
+// three.js comes from node_modules so the game does not depend on an outside website
+app.get('/three.min.js', (req, res) => {
+  res.set('Cache-Control', 'public, max-age=86400');
+  res.sendFile(path.join(__dirname, 'node_modules', 'three', 'build', 'three.min.js'));
+});
+app.use(express.static(path.join(__dirname, 'public')));
+app.get('/health', (req, res) => res.send('ok'));
 
-const players = {};
-let bullets = [];
-let bulletId = 0, colorIdx = 0;
+let nextId = 1;
+const clients = new Map(); // cid -> { socket, name, joinedAt, order }
+let hostId = null;
 
-function wrap(o) {
-  if (o.x < 0) o.x += W; else if (o.x >= W) o.x -= W;
-  if (o.y < 0) o.y += H; else if (o.y >= H) o.y -= H;
+function pickHost() {
+  let best = null;
+  for (const [cid, c] of clients) if (!best || c.order < clients.get(best).order) best = cid;
+  return best;
 }
-function wrapDist2(a, b) {
-  let dx = Math.abs(a.x - b.x), dy = Math.abs(a.y - b.y);
-  if (dx > W / 2) dx = W - dx;
-  if (dy > H / 2) dy = H - dy;
-  return dx * dx + dy * dy;
+function cleanName(s) {
+  s = String(s || '').replace(/[^A-Za-z0-9_ ]/g, '').replace(/\s+/g, ' ').trim().slice(0, 16);
+  return s.length >= 3 ? s : 'Player' + Math.floor(Math.random() * 900 + 100);
 }
-function spawn(p) {
-  p.x = Math.random() * W; p.y = Math.random() * H;
-  p.a = Math.random() * Math.PI * 2;
-  p.vx = 0; p.vy = 0; p.hp = MAX_HP;
-  p.alive = true; p.shield = SPAWN_SHIELD;
+function uniqueName(want, selfId) {
+  const taken = new Set();
+  for (const [cid, c] of clients) if (cid !== selfId && c.name) taken.add(c.name.toLowerCase());
+  let n = want, i = 2;
+  while (taken.has(n.toLowerCase())) n = (want.slice(0, 13) + i++);
+  return n;
 }
+const okObj = (v) => v && typeof v === 'object';
 
 io.on('connection', (socket) => {
-  const p = {
-    id: socket.id,
-    name: 'PILOT-' + Math.random().toString(16).slice(2, 6).toUpperCase(),
-    color: COLORS[colorIdx++ % COLORS.length],
-    score: 0, deaths: 0, cooldown: 0, respawn: 0,
-    input: { up: false, down: false, left: false, right: false, fire: false },
-  };
-  spawn(p);
-  players[socket.id] = p;
-  socket.emit('welcome', { id: socket.id, w: W, h: H });
+  if (clients.size >= MAX_PLAYERS) {
+    socket.emit('full', MAX_PLAYERS);
+    socket.disconnect(true);
+    return;
+  }
+  const cid = 'c' + (nextId++).toString(36);
+  const me = { socket, name: null, order: nextId };
+  clients.set(cid, me);
+  if (!hostId || !clients.has(hostId)) hostId = cid;
 
-  socket.on('input', (inp) => {
-    if (!inp || typeof inp !== 'object') return;
-    for (const k of ['up', 'down', 'left', 'right', 'fire']) p.input[k] = !!inp[k];
+  const peers = [];
+  for (const [id, c] of clients) if (id !== cid && c.name) peers.push({ cid: id, name: c.name });
+  socket.emit('hello', { cid, host: hostId, peers });
+  // the host sends the newcomer the current state of the buildings
+  if (hostId !== cid) clients.get(hostId).socket.emit('needSync', cid);
+
+  socket.on('join', (d) => {
+    if (!okObj(d)) return;
+    const first = !me.name;
+    const name = uniqueName(cleanName(d.name), cid);
+    me.name = name;
+    socket.emit('named', name);
+    if (first) socket.broadcast.emit('pjoin', { cid, name });
   });
-  socket.on('disconnect', () => { delete players[socket.id]; });
+
+  // fighter state, prop state and actions are relayed to everyone else
+  socket.on('s', (d) => { if (Array.isArray(d)) socket.broadcast.emit('s', cid, d); });
+  socket.on('p', (d) => { if (Array.isArray(d)) socket.broadcast.emit('p', cid, d); });
+  socket.on('a', (d) => { if (okObj(d)) socket.broadcast.emit('a', cid, d); });
+  socket.on('e', (d) => {
+    if (!okObj(d)) return;
+    if (d.t === 'chat' && typeof d.m === 'string') d.m = d.m.slice(0, 80);
+    socket.broadcast.emit('e', cid, d);
+  });
+  // a message for one player only
+  socket.on('eto', (to, d) => {
+    if (!okObj(d)) return;
+    const c = clients.get(to);
+    if (c) c.socket.emit('e', cid, d);
+  });
+  // a message for the host only
+  socket.on('eh', (d) => {
+    if (!okObj(d)) return;
+    const h = clients.get(hostId);
+    if (h && hostId !== cid) h.socket.emit('e', cid, d);
+  });
+  // whoever touched an object last simulates it. Claims go out in one order to everyone
+  // (including the sender) so all players agree on who owns what.
+  socket.on('claim', (nid) => { if (typeof nid === 'string' && nid.length < 40) io.emit('claim', nid, cid); });
+
+  socket.on('disconnect', () => {
+    clients.delete(cid);
+    io.emit('pleave', { cid, name: me.name, wasHost: hostId === cid });
+    if (hostId === cid) {
+      hostId = pickHost();
+      if (hostId) io.emit('host', hostId);
+    }
+  });
 });
 
-let events = [];
-function step(dt) {
-  for (const id in players) {
-    const p = players[id];
-    if (!p.alive) {
-      p.respawn -= dt;
-      if (p.respawn <= 0) { spawn(p); events.push({ t: 'spawn', id }); }
-      continue;
-    }
-    const i = p.input;
-    if (i.left) p.a -= TURN * dt;
-    if (i.right) p.a += TURN * dt;
-    const fx = Math.cos(p.a), fy = Math.sin(p.a);
-    if (i.up) { p.vx += fx * THRUST * dt; p.vy += fy * THRUST * dt; }
-    if (i.down) { p.vx -= fx * REVERSE * dt; p.vy -= fy * REVERSE * dt; }
-    const sp = Math.hypot(p.vx, p.vy);
-    if (sp > MAX_SPEED) { p.vx *= MAX_SPEED / sp; p.vy *= MAX_SPEED / sp; }
-    const drag = Math.pow(DRAG, dt * 60);
-    p.vx *= drag; p.vy *= drag;
-    p.x += p.vx * dt; p.y += p.vy * dt; wrap(p);
-    if (p.shield > 0) p.shield -= dt;
-
-    p.cooldown -= dt;
-    if (i.fire && p.cooldown <= 0) {
-      p.cooldown = FIRE_COOLDOWN;
-      bullets.push({
-        id: bulletId++, owner: id, color: p.color,
-        x: p.x + fx * (SHIP_R + 4), y: p.y + fy * (SHIP_R + 4),
-        vx: fx * BULLET_SPEED + p.vx * 0.5, vy: fy * BULLET_SPEED + p.vy * 0.5,
-        life: BULLET_LIFE,
-      });
-    }
-  }
-
-  const survivors = [];
-  for (const b of bullets) {
-    b.x += b.vx * dt; b.y += b.vy * dt; wrap(b); b.life -= dt;
-    let hit = false;
-    for (const id in players) {
-      const p = players[id];
-      if (id === b.owner || !p.alive || p.shield > 0) continue;
-      if (wrapDist2(b, p) < SHIP_R * SHIP_R) {
-        hit = true; p.hp--;
-        events.push({ t: 'hit', x: b.x, y: b.y, color: p.color });
-        if (p.hp <= 0) {
-          p.alive = false; p.respawn = RESPAWN_TIME; p.deaths++;
-          const killer = players[b.owner];
-          if (killer) killer.score++;
-          events.push({ t: 'kill', x: p.x, y: p.y, color: p.color,
-            victim: p.name, killer: killer ? killer.name : '???' });
-        }
-        break;
-      }
-    }
-    if (!hit && b.life > 0) survivors.push(b);
-  }
-  bullets = survivors;
-}
-
-let last = Date.now();
-setInterval(() => {
-  const now = Date.now();
-  step(Math.min((now - last) / 1000, 0.05));
-  last = now;
-}, 1000 / TICK);
-
-setInterval(() => {
-  const ps = Object.values(players).map(p => ({
-    id: p.id, name: p.name, color: p.color,
-    x: Math.round(p.x * 10) / 10, y: Math.round(p.y * 10) / 10,
-    a: Math.round(p.a * 1000) / 1000, hp: p.hp, alive: p.alive,
-    shield: p.shield > 0, thrust: p.alive && p.input.up,
-    score: p.score, deaths: p.deaths,
-  }));
-  const bs = bullets.map(b => ({ id: b.id, x: Math.round(b.x), y: Math.round(b.y), c: b.color }));
-  io.emit('state', { p: ps, b: bs, e: events });
-  events = [];
-}, 1000 / SEND_RATE);
-
-const PORT = process.env.PORT || 3000;
-server.listen(PORT, () => console.log('Neon Arena running on port ' + PORT));
+server.listen(PORT, () => console.log('Drone Park is running on port ' + PORT));
