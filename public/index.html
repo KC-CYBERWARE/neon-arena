@@ -378,7 +378,7 @@ function hit(att,t,o){
   if(t.block&&o.gb){t.block=false;t.stun=Math.max(t.stun,1.1);t.guardBroken=1.1;toastFor(t,'Guard broken');toastFor(att,'Guard break!');fxRing(center(t),0xff4040,1,4,.35)}
   const dmg=(o.dmg||0)*(att?att.dmgMul:1)*(t.buffs.mega?.75:1)*(t.awake>0?.7:1);
   if(!remote)t.hp-=dmg;t.lastHitT=NOW;t.emote=null;
-  if(att){const a=owner(att);t.lastHitBy=a;if(!a.minion&&!t.minion&&NOW>(a.noUltT||0)&&isLocal(a)&&!(remote&&t.prot>0))a.ult=Math.min(100,a.ult+dmg/3);a.lastTarget=t;a.lastTargetT=NOW;att.lastTarget=t;att.lastTargetT=NOW}
+  if(att){const a=owner(att);t.lastHitBy=a;if(!a.minion&&!t.minion&&NOW>(a.noUltT||0)&&!(a.awake>0)&&!(a.casting>0)&&isLocal(a)&&!(remote&&t.prot>0))a.ult=Math.min(100,a.ult+dmg/3);a.lastTarget=t;a.lastTargetT=NOW;att.lastTarget=t;att.lastTargetT=NOW}
   if(dmg>0)popNum(center(t).add(V(rand(-.6,.6),1.2*t.scale,0)),Math.round(dmg),o.color);
   const armor=t.buffs.mega||t.buffs.pinball;
   if(!armor){t.stun=Math.max(t.stun,o.stun??.35);t.actionId++;t.lunge=null;if(t.held)dropHeld(t)}
@@ -1245,7 +1245,7 @@ function stepFighter(f,dt,inp){
   if(f.flop){const p=f.flop;f.pos.set(p.pos.x,p.pos.y-p.r,p.pos.z);f.vel.copy(p.vel);if(p.pos.y<-45||p.gone){const k=p.lastTouch&&p.lastTouch!==f?p.lastTouch:null;unflop(f);if(f.pos.y<-45)killFighter(f,k,'void');return}if(inp.press.has('z'))toggleFlop(f);return}
   const mega=!!f.buffs.mega,pin=!!f.buffs.pinball;
   const ts=mega?2.4:f.shrink>0?.5:f.awake>0?1.12:1;f.scale+=(ts-f.scale)*Math.min(1,dt*8);
-  f.dmgMul=(mega?1.6:1)*(f.shrink>0?.6:1)*(f.awake>0?1.35:1);
+  f.dmgMul=(mega?1.6:1)*(f.shrink>0?.6:1)*(f.awake>0?1.35:1)*(f.minion==='skeleton'||f.minion==='zombie'?.6:1);
   f.kbMul=(mega?.35:1)*(f.shrink>0?2:1)*(f.frozen>0?1.5:1);
   const stunned=f.stun>0||f.frozen>0||(f.balloon>0&&f.balloonStun);
   f.faceLocked=inp.face!=null;
@@ -1474,7 +1474,7 @@ function tornadoFling(z){
   for(const t of fighters){if(t===z.owner||t.dead||t.flop||sameTeam(z.owner,t))continue;if(hd(t.pos,z.pos)<z.r+1){const d=V(t.pos.x-z.pos.x,0,t.pos.z-z.pos.z);if(d.lengthSq()<.01)d.set(1,0,0);d.normalize();t.vel.set(d.x*35,18,d.z*35);t.kbT=.6}}
   for(const p of props){if(p.heldBy)continue;if(hd(p.pos,z.pos)<z.r+1){const d=V(p.pos.x-z.pos.x,0,p.pos.z-z.pos.z);if(d.lengthSq()<.01)d.set(1,0,0);kick(z.owner,p,d.normalize(),38,18)}}
 }
-function raiseCorpse(f,p,life){const pos=V(p.pos.x,Math.max(0,p.pos.y-p.r),p.pos.z),nm='Zombie '+p.ownerName,ch=p.charId;p.remove();fxSpike(pos.clone(),0x7cff6b,4,.6);return spawnMinion(f,pos,ch,{kind:'zombie',zombie:true,life,hp:45,name:nm})}
+function raiseCorpse(f,p,life){if(!isLocal(f)||undeadFull(f))return null;const pos=V(p.pos.x,Math.max(0,p.pos.y-p.r),p.pos.z),nm='Zombie '+p.ownerName,ch=p.charId;p.remove();fxSpike(pos.clone(),0x7cff6b,4,.6);return spawnMinion(f,pos,ch,{kind:'zombie',zombie:true,life,hp:35,name:nm})}
 
 /* ---------- the ten fighters ---------- */
 const CHARS={
@@ -1571,12 +1571,12 @@ bones:{name:'Bones',role:'Necromancer',suit:0x1b1b1f,acc:0xe8e3d0,hat:'skull',no
   desc:'Nobody stays down around Bones. Every body on the ground is a future teammate.',
   moves:[
     {name:'Bone Boomerang',cd:6,r:30,desc:'A bone that flies out and comes back, hitting both ways.',fn(f){act(f,'throw',.25,.2);proj(f,{speed:48,r:.5,scale:[.25,.25,1.4],geo:BOXG,color:0xe8e3d0,life:1.8,boomerang:.55,pierce:true,spin:25,dmg:6,kb:8,stun:.5})}},
-    {name:'Grave Hands',cd:10,r:25,desc:'Hands burst out of the ground and hold enemies in place.',fn(f){act(f,'slam',.4,.35);const t=nearestEnemy(f,25),p=t?t.pos.clone():ahead(f,12);later(f,.45,()=>{for(let i=0;i<5;i++){const a=i/5*Math.PI*2;fxSpike(V(p.x+Math.cos(a)*2,p.y,p.z+Math.sin(a)*2),0xe8e3d0,3,.9)}aoe(f,V(p.x,p.y+1,p.z),{r:5,dmg:10,kb:0,up:5,stun:1.7,color:0x6b5a8a})},true)}},
+    {name:'Grave Hands',cd:10,r:25,desc:'Hands burst out of the ground and hold enemies in place.',fn(f){act(f,'slam',.4,.35);const t=nearestEnemy(f,25),p=t?t.pos.clone():ahead(f,12);later(f,.45,()=>{for(let i=0;i<5;i++){const a=i/5*Math.PI*2;fxSpike(V(p.x+Math.cos(a)*2,p.y,p.z+Math.sin(a)*2),0xe8e3d0,3,.9)}aoe(f,V(p.x,p.y+1,p.z),{r:5,dmg:10,kb:0,up:5,stun:1.1,color:0x6b5a8a})},true)}},
     {name:'Soul Drain',cd:9,r:6,desc:'Rip out a bit of their soul and heal yourself.',fn(f){act(f,'cast',.35,.3);later(f,.15,()=>{const r=melee(f,{range:5.5,arc:70,dmg:12,kb:10,stun:.8,color:0x8a6bd1});if(r.f.length){f.hp=Math.min(f.maxHp,f.hp+10*r.f.length);fxSphere(center(f),0x7cff6b,.5,2.5,.3)}})}},
     {name:'Bone Wall',cd:14,r:0,desc:'Raise a wall of bone in front of you for 6s.',fn(f){act(f,'slam',.3,.25);const p=ahead(f,5),fw=fwdOf(f.yaw),alongX=Math.abs(fw.z)>Math.abs(fw.x);addTempWall(p.x,p.z,alongX?10:1.4,alongX?1.4:10,6,6,0xe8e3d0)}}],
-  special:{name:'Raise Dead',cd:14,r:25,desc:'The nearest body gets up as your zombie for 12s and fights for you. Zombies copy your emotes, so you can throw a dance party with the dead. No body nearby? You summon a weaker skeleton.',
-    fn(f){act(f,'slam',.4,.35);let best=null,bd=30;for(const p of props)if(p.type==='corpse'&&!p.heldBy){const d=hd(p.pos,f.pos);if(d<bd){bd=d;best=p}}
-      if(best)raiseCorpse(f,best,12);else{const pos=ahead(f,3);fxSpike(pos.clone(),0xe8e3d0,4,.6);spawnMinion(f,pos,'bones',{kind:'skeleton',life:8,hp:25,name:'Skeleton'})}}},
+  special:{name:'Raise Dead',cd:18,r:25,desc:'The nearest body gets up as your zombie for 9s and fights for you. Zombies copy your emotes, so you can throw a dance party with the dead. No body nearby? You summon a weaker skeleton. You can have 3 undead at once.',
+    fn(f){if(isLocal(f)&&undeadFull(f)){if(f.isPlayer)toast('You have too many undead right now');return false}act(f,'slam',.4,.35);let best=null,bd=30;for(const p of props)if(p.type==='corpse'&&!p.heldBy){const d=hd(p.pos,f.pos);if(d<bd){bd=d;best=p}}
+      if(best)raiseCorpse(f,best,9);else{const pos=ahead(f,3);fxSpike(pos.clone(),0xe8e3d0,4,.6);spawnMinion(f,pos,'bones',{kind:'skeleton',life:6,hp:20,name:'Skeleton'})}}},
   ult:null},
 
 gale:{name:'Gale',role:'Wind monk',suit:0x5a7a4a,acc:0x8ff0c8,hat:'straw',
@@ -1688,14 +1688,14 @@ CHARS.jester.ult={name:'Showtime',r:20,dur:20,
       later(f,.35+n*.25+.5,()=>{for(const t of l){if(t.dead||!t.marked)continue;t.marked=false;const c=center(t);fxSphere(c,0xff4fa3,1,7,.4,.6);fxBurst(c,0xffd23f,8,16);fxBurst(c,0xff4fa3,8,16);hit(f,t,{dmg:18,kb:42,up:26,stun:1,unblockable:true,color:0xff4fa3})}sfx('boom',f.pos);shake(.5)},true)}}};
 
 CHARS.bones.ult={name:'Lich King',r:20,dur:20,
-  desc:'Bones claims the crown of the dead.',passive:'Anyone you knock out rises instantly as your zombie, and a skeleton crawls out every 4 seconds.',
-  tick(f,dt){if(every(f,'skel',4,dt)&&fighters.filter(m=>m.owner===f&&!m.dead).length<6){const p=f.pos.clone().addScaledVector(fwdOf(rand(0,6.3)),3);fxSpike(p.clone(),0xe8e3d0,3,.5);spawnMinion(f,p,'bones',{kind:'skeleton',life:10,hp:25,name:'Skeleton'})}if(Math.random()<dt*8)fxRise(V(f.pos.x+rand(-2,2),f.pos.y,f.pos.z+rand(-2,2)),0x7cff6b)},
-  onKill(f,victim,corpse){if(corpse&&!corpse.gone)later(f,.4,()=>{if(!corpse.gone)raiseCorpse(f,corpse,15)},true)},
-  finisher:{name:'Army of the Dead',r:30,desc:'Every body in the park rises at once, six skeletons join in, and grave hands grab everyone around you.',
-    fn(f){channel(f,1.2,'front');act(f,'slam',1.2,1.2);later(f,.5,()=>{let n=0;for(const p of props.slice())if(p.type==='corpse'&&!p.heldBy&&hd(p.pos,f.pos)<90&&n<8){n++;raiseCorpse(f,p,18)}
-      for(let i=0;i<6;i++)spawnMinion(f,f.pos.clone().addScaledVector(fwdOf(i*1.05),5),'bones',{kind:'skeleton',life:18,hp:30,name:'Skeleton'});
+  desc:'Bones claims the crown of the dead.',passive:'Anyone you knock out rises as your zombie, and a skeleton crawls out every 7 seconds. You can have 5 undead at once.',
+  tick(f,dt){if(every(f,'skel',7,dt)){const p=f.pos.clone().addScaledVector(fwdOf(rand(0,6.3)),3);fxSpike(p.clone(),0xe8e3d0,3,.5);spawnMinion(f,p,'bones',{kind:'skeleton',life:9,hp:20,name:'Skeleton'})}if(Math.random()<dt*8)fxRise(V(f.pos.x+rand(-2,2),f.pos.y,f.pos.z+rand(-2,2)),0x7cff6b)},
+  onKill(f,victim,corpse){if(corpse&&!corpse.gone)later(f,.4,()=>{if(!corpse.gone)raiseCorpse(f,corpse,10)},true)},
+  finisher:{name:'Army of the Dead',r:30,desc:'Up to three bodies rise, two skeletons join in, and grave hands grab everyone around you.',
+    fn(f){channel(f,1.2,'front');act(f,'slam',1.2,1.2);later(f,.5,()=>{let n=0;for(const p of props.slice())if(p.type==='corpse'&&!p.heldBy&&hd(p.pos,f.pos)<90&&n<3){n++;raiseCorpse(f,p,12)}
+      for(let i=0;i<2;i++)spawnMinion(f,f.pos.clone().addScaledVector(fwdOf(i*3.14),5),'bones',{kind:'skeleton',life:12,hp:25,name:'Skeleton'});
       for(let i=0;i<14;i++){const a=i/14*6.28,d=rand(6,20);fxSpike(V(f.pos.x+Math.cos(a)*d,f.pos.y,f.pos.z+Math.sin(a)*d),0xe8e3d0,4,1)}
-      for(const t of enemiesNear(f,22))hit(f,t,{dmg:14,kb:0,up:4,stun:2.2,unblockable:true,color:0x6b5a8a});sfx('boom',f.pos);shake(.5)},true)}}};
+      for(const t of enemiesNear(f,22))hit(f,t,{dmg:14,kb:0,up:4,stun:1.6,unblockable:true,color:0x6b5a8a});sfx('boom',f.pos);shake(.5)},true)}}};
 
 CHARS.gale.ult={name:'Sky Sage',r:20,dur:20,lowGrav:.4,
   desc:'Gale lets the wind carry them.',passive:'You float and glide on the wind, and a wind blade fires at the nearest enemy every 1.2 seconds.',
@@ -1892,7 +1892,7 @@ bones:[
   {name:'Bone Spears',cd:6,r:32,desc:'A line of giant bone spears erupts toward your target.',fn(f){act(f,'slam',.4,.35);const t=nearestEnemy(f,34,80),dir=t?V(t.pos.x-f.pos.x,0,t.pos.z-f.pos.z).normalize():fwdOf(f.yaw),base=f.pos.clone();for(let i=1;i<=8;i++)later(f,i*.06,()=>{const p=base.clone().addScaledVector(dir,i*4);p.y=Math.max(0,groundAt(p.x,p.z,base.y+3));fxSpike(p,0xe8e3d0,8,.8);aoe(f,V(p.x,p.y+1.5,p.z),{r:2.8,dmg:9,kb:6,up:34,stun:1,h:4,color:null})},true)}},
   {name:'Grave Grasp',cd:12,r:12,cs:true,desc:'Cutscene grab: a giant skeletal hand drags them underground, then a grave spits them out into a storm of ghost skulls.',fn(f){act(f,'slam',.3,.3);grabLunge(f,{speed:42,t:.32,trail:0x7cff6b},t=>graveGrasp(f,t))}},
   {name:'Soul Storm',cd:9,r:40,desc:'Release ten homing ghost skulls.',fn(f){act(f,'cast',.6,.4);const l=enemiesNear(f,45);for(let i=0;i<10;i++)later(f,i*.07,()=>{const a=f.yaw+rand(-1.4,1.4);const p=proj(f,{dir:V(Math.sin(a),.5,Math.cos(a)).normalize(),speed:34,r:.6,color:0x7cff6b,homing:4,life:2.5,dmg:6,kb:8,stun:.4});if(l.length)p.target=l[i%l.length]},true)}},
-  {name:'Necropolis',cd:18,r:0,desc:'Raise a ring of tombstones around you, wake every body nearby and summon four skeletons.',fn(f){act(f,'slam',.6,.5);const c=f.pos.clone();for(let i=0;i<8;i++){const a=i/8*6.283;addTempWall(c.x+Math.cos(a)*12,c.z+Math.sin(a)*12,3.4,3.4,5,10,0x8a8f99)}let n=0;for(const p of props.slice())if(p.type==='corpse'&&!p.heldBy&&hd(p.pos,c)<80&&n<6){n++;raiseCorpse(f,p,20)}for(let i=0;i<4;i++)spawnMinion(f,c.clone().addScaledVector(fwdOf(i*1.57+.78),6),'bones',{kind:'skeleton',life:20,hp:35,name:'Skeleton'});fxRing(V(c.x,c.y+.3,c.z),0x7cff6b,1,16,.6);sfx('boom',c)}}],
+  {name:'Necropolis',cd:18,r:0,desc:'Raise a ring of tombstones around you, wake up to two bodies nearby and summon two skeletons.',fn(f){act(f,'slam',.6,.5);const c=f.pos.clone();for(let i=0;i<8;i++){const a=i/8*6.283;addTempWall(c.x+Math.cos(a)*12,c.z+Math.sin(a)*12,3.4,3.4,5,10,0x8a8f99)}let n=0;for(const p of props.slice())if(p.type==='corpse'&&!p.heldBy&&hd(p.pos,c)<80&&n<2){n++;raiseCorpse(f,p,12)}for(let i=0;i<2;i++)spawnMinion(f,c.clone().addScaledVector(fwdOf(i*3.14+.78),6),'bones',{kind:'skeleton',life:12,hp:25,name:'Skeleton'});fxRing(V(c.x,c.y+.3,c.z),0x7cff6b,1,16,.6);sfx('boom',c)}}],
 gale:[
   {name:'Tempest Blades',cd:5,r:50,desc:'A fan of seven wind blades that slice through everything.',fn(f){act(f,'cast',.3,.25);fan(f,7,60,{speed:95,r:.7,scale:[2.6,.18,.7],geo:BOXG,pierce:true,dmg:8,kb:16,stun:.5,color:0x8ff0c8,life:.8})}},
   {name:"Heaven's Gale",cd:12,r:10,cs:true,desc:'Cutscene grab: blast them into the sky on a tornado, chase them up with five spinning kicks, then dive-bomb them into the ground.',fn(f){act(f,'uppercut',.3,.3);grabLunge(f,{speed:46,t:.3,trail:0x8ff0c8},t=>heavensGale(f,t))}},
@@ -2024,7 +2024,7 @@ function stepProxy(f,dt){
   const N=f.net;
   f.iframes-=dt;f.lock-=dt;f.comboT-=dt;f.flopCd-=dt;if(f.dashT>0)f.dashT-=dt;
   for(const k in f.buffs){f.buffs[k]-=dt;if(f.buffs[k]<=0)delete f.buffs[k]}
-  f.dmgMul=(f.buffs.mega?1.6:1)*(f.shrink>0?.6:1)*(f.awake>0?1.35:1);
+  f.dmgMul=(f.buffs.mega?1.6:1)*(f.shrink>0?.6:1)*(f.awake>0?1.35:1)*(f.minion==='skeleton'||f.minion==='zombie'?.6:1);
   if(f.awake>0&&!f.flop){f.awake-=dt;const A=f.ch.awaken;if(A.tick)try{A.tick(f,dt)}catch(e){console.error(e)}if(f.awake<=0)endAwaken(f)}
   if(f.casting>0){f.casting-=dt;f.pos.lerp(N.p,Math.min(1,dt*10));if(f.casting<=0)finishCast(f);return}
   if(f.flop){const p=f.flop;f.pos.set(p.pos.x,p.pos.y-p.r,p.pos.z);return}
@@ -2269,9 +2269,11 @@ function sendChat(v){
 }
 
 /* ---------- minions and bots ---------- */
+function undeadFull(o){return fighters.filter(m=>m.owner===o&&!m.dead&&(m.minion==='skeleton'||m.minion==='zombie')).length>=(o.awake>0?5:3)}
 function spawnMinion(o,pos,charId,opt){
   if(!isLocal(o))return null;
   if(fighters.filter(m=>m.owner===o&&!m.dead).length>=10)return null;
+  if((opt.kind==='skeleton'||opt.kind==='zombie')&&undeadFull(o))return null;
   const m=new Fighter({name:opt.name,charId,owner:o,minion:opt.kind,life:opt.life,hp:opt.hp,zombie:opt.zombie});
   m.pos.copy(pos);m.pos.y=Math.max(m.pos.y,0);m.yaw=o.yaw;return m;
 }
@@ -2498,7 +2500,7 @@ function updateHUD(){
   $('hpf').style.width=clamp(p.hp/p.maxHp,0,1)*100+'%';setText('hpt',`${Math.ceil(Math.max(0,p.hp))} HP`);
   const u=Math.floor(p.ult),A=p.ch.awaken,awk=p.awake>0;
   if(!!hotSlots.aw!==awk)buildHotbar();
-  $('ultf').style.width=u+'%';setText('ultt',u>=100?'Ultimate ready: press G':`Ultimate ${u}%`);$('ultb').classList.toggle('ready',u>=100);
+  $('ultf').style.width=u+'%';setText('ultt',u>=100?'Ultimate ready: press G':player.awake>0||player.casting>0?`Ultimate ${u}% (paused while awakened)`:`Ultimate ${u}%`);$('ultb').classList.toggle('ready',u>=100);
   $('awf').style.width=(p.casting>0?100:awk?clamp(p.awake/(A.dur||60),0,1)*100:p.awakenReady?100:clamp(p.streak/5,0,1)*100)+'%';
   setText('awt',p.casting>0?'Awakening...':awk?`Awakened: ${Math.ceil(p.awake)}s`:p.awakenReady?'Awakening ready: press T':`Kill streak ${p.streak}/5`);
   $('awb').classList.toggle('ready',p.awakenReady&&!awk);$('awb').classList.toggle('awk',awk||p.casting>0);
