@@ -376,14 +376,22 @@ function hit(att,t,o){
   const facing=fwdOf(t.yaw).dot(dir)<-.15;
   if(t.block&&facing&&!o.gb&&!o.unblockable){const d=(o.dmg||0)*.15;if(!remote)t.hp-=d;fxBurst(center(t).addScaledVector(dir,-1),0xdfe7ef,4,8);sfx('block',t.pos);t.vel.addScaledVector(dir,4);if(t.hp<=0)killFighter(t,att,'hit');return true}
   if(t.block&&o.gb){t.block=false;t.stun=Math.max(t.stun,1.1);t.guardBroken=1.1;toastFor(t,'Guard broken');toastFor(att,'Guard break!');fxRing(center(t),0xff4040,1,4,.35)}
+  // minions can't stunlock: their hits stun briefly, and after 3 minion hits in 2.5s you shrug them off for 3s
+  let minionSoft=false;
+  if(att&&att.minion){
+    o=Object.assign({},o,{stun:Math.min(o.stun??.35,.3),kb:Math.min(o.kb??4,14),up:Math.min(o.up||0,6)});
+    if(!remote){t.minionHits=(t.minionHits||[]).filter(x=>NOW-x<2.5);t.minionHits.push(NOW);
+      if(NOW<(t.minionImmune||0))minionSoft=true;
+      else if(t.minionHits.length>=3){t.minionImmune=NOW+3;t.minionHits=[];t.stun=0;t.kbT=0;minionSoft=true;fxRing(center(t),0xffffff,1,4,.35);toastFor(t,'Shrugged off the minions!')}}
+  }
   const dmg=(o.dmg||0)*(att?att.dmgMul:1)*(t.buffs.mega?.75:1)*(t.awake>0?.7:1);
   if(!remote)t.hp-=dmg;t.lastHitT=NOW;t.emote=null;
   if(att){const a=owner(att);t.lastHitBy=a;if(!a.minion&&!t.minion&&NOW>(a.noUltT||0)&&!(a.awake>0)&&!(a.casting>0)&&isLocal(a)&&!(remote&&t.prot>0))a.ult=Math.min(100,a.ult+dmg/3);a.lastTarget=t;a.lastTargetT=NOW;att.lastTarget=t;att.lastTargetT=NOW}
   if(dmg>0)popNum(center(t).add(V(rand(-.6,.6),1.2*t.scale,0)),Math.round(dmg),o.color);
-  const armor=t.buffs.mega||t.buffs.pinball;
+  const armor=t.buffs.mega||t.buffs.pinball||minionSoft;
   if(!armor){t.stun=Math.max(t.stun,o.stun??.35);t.actionId++;t.lunge=null;if(t.held)dropHeld(t)}
-  const k=(o.kb??4)*t.kbMul;
-  if(k>0||o.up){t.vel.x=dir.x*k;t.vel.z=dir.z*k;if(o.up){t.vel.y=o.up*(armor?.4:1);t.ground=false}t.kbT=Math.max(t.kbT,.12+k/70);if(k>=30&&t.balloon>0){t.balloon=0;sfx('pop',t.pos)}}
+  const k=minionSoft?0:(o.kb??4)*t.kbMul;
+  if(k>0||(o.up&&!minionSoft)){t.vel.x=dir.x*k;t.vel.z=dir.z*k;if(o.up){t.vel.y=o.up*(armor?.4:1);t.ground=false}t.kbT=Math.max(t.kbT,.12+k/70);if(k>=30&&t.balloon>0){t.balloon=0;sfx('pop',t.pos)}}
   if(att&&(att.isPlayer||t.isPlayer))shake(Math.min(.5,.08+dmg*.012));
   sfx('hit',t.pos);fxBurst(center(t),o.color??0xffffff,3,9);
   if(t.hp<=0)killFighter(t,att,'hit');
@@ -1298,7 +1306,7 @@ function autoAim(f,range){if(f.faceLocked)return;const t=nearestEnemy(f,range,75
 function m1(f){
   if((f.cd.m1||0)>0)return;
   const ch=f.ch;f.combo=(f.comboT>0?f.combo:0)+1;const last=f.combo>=4;
-  f.cd.m1=last?.8:.3;f.comboT=1;if(last)f.combo=0;
+  f.cd.m1=(last?.8:.3)*(f.minion==='skeleton'||f.minion==='zombie'?2:1);f.comboT=1;if(last)f.combo=0;
   f.lock=.16;autoAim(f,9);netAct(f,'m1',{c:last?4:f.combo});
   const kickStyle=ch.m1==='kick';
   f.anim={type:last?(kickStyle?'kick':'punchR'):(kickStyle?(f.combo%2?'kick':'kickL'):(f.combo%2?'punchR':'punchL')),t:0,dur:.22};
