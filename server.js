@@ -1,7 +1,7 @@
 // Drone Park multiplayer server.
 // The game runs in each browser. This server passes messages between players,
-// picks a "host" (the player who has been connected longest) who runs the bots
-// and decides when buildings fall, and hands that job to someone else if the host leaves.
+// picks a "host" (the player who has been connected longest) who decides when
+// buildings fall, and hands that job to someone else if the host leaves.
 
 const path = require('path');
 const http = require('http');

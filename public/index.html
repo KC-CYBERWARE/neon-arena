@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Drone Park</title>
-<meta name="claude:search" content="Drone Park is a 3D battlegrounds-style fighting and hangout game played against bots in a huge park with a destructible skyscraper city. Pick one of ten fighters with four moves, an R special and an ultimate move, then chain a 5 kill streak to awaken into a 60 second moveset with cutscene grabs. Topple skyscrapers, play soccer with ragdolls, ride cannons and roof updrafts, swim, run the obby and hold the hill.">
+<meta name="claude:search" content="Drone Park is a 3D battlegrounds-style fighting and hangout game played against bots or friends in a huge park with a destructible skyscraper city. Pick one of ten fighters with four moves, an R special and an ultimate move, then chain a 5 kill streak to awaken into a 60 second moveset with cutscene grabs. Topple skyscrapers, play soccer with ragdolls, ride cannons and roof updrafts, swim, run the obby and hold the hill.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
@@ -217,6 +217,7 @@ summary{cursor:pointer;color:var(--ink);font-weight:600;min-height:32px}
 <script src="/three.min.js"></script>
 <script>window.THREE||document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"><\/script>')</script>
 <script src="/socket.io/socket.io.js"></script>
+<script>window.DP_MULTI=1</script>
 <script>
 {
 'use strict';
@@ -1922,6 +1923,7 @@ for(const id of CHAR_IDS)CHARS[id].awaken.moves=AWAKENED[id];
    With no server (inside Claude), io is undefined and the game stays single-player. */
 const NET={on:false,cid:null,host:false,hostId:null,sock:null,seq:0,byNid:new Map(),props:new Map(),deadProps:new Set(),names:new Map(),
   rx:false,force:false,env:false,applyRemote:false,sT:0,pT:0,fullT:0,tick:0,bdQ:[],bkQ:[],status:'offline',joined:false,botT:0};
+const MULTI=!!window.DP_MULTI; // the Render version: real players only, no bots
 const isLocal=f=>!NET.on||f.local!==false;
 const propSim=p=>!NET.on||!p.nid||p.auth===NET.cid||(p.auth==null&&NET.host);
 const r2=v=>Math.round(v*100)/100,r1=v=>Math.round(v*10)/10;
@@ -1940,6 +1942,7 @@ function netPropGone(p){if(!p.nid)return;NET.props.delete(p.nid);NET.deadProps.a
 /* ---------- connection ---------- */
 function netBoot(){
   props.forEach((p,i)=>{p.nid='w'+i;NET.props.set(p.nid,p)});
+  if(MULTI){for(const id of ['botN','botMode','botnote']){const el=$(id);if(el)(el.closest('label')||el).style.display='none'}}
   if(typeof io==='undefined'){updateNetUI();return}
   NET.status='connecting';updateNetUI();
   const s=io({transports:['websocket','polling']});NET.sock=s;
@@ -1973,7 +1976,7 @@ function updateNetUI(){
   const n=NET.on?humansOnline():0;
   el.textContent=NET.status==='online'?`Online: ${Math.max(1,n)} player${n===1?'':'s'}${NET.host?' (host)':''}`:NET.status==='connecting'?'Connecting...':NET.status==='lost'?'Reconnecting...':NET.status==='full'?'Server full':NET.status==='noserver'?'Offline (no server)':'Offline';
   el.className=NET.status==='online'?'on':'';el.style.display=NET.status==='offline'?'none':'';
-  const bn=$('botnote');if(bn){bn.style.display=NET.on?'block':'none';bn.textContent=NET.host?'You are the host, so these bot settings apply to everyone. Bots leave as more people join.':'Online: the host (whoever joined first) controls the bots.'}
+  const bn=$('botnote');if(bn&&!MULTI){bn.style.display=NET.on?'block':'none';bn.textContent=NET.host?'You are the host, so these bot settings apply to everyone. Bots leave as more people join.':'Online: the host (whoever joined first) controls the bots.'}
 }
 
 /* ---------- fighter state ---------- */
@@ -2307,7 +2310,7 @@ function addBot(){
 }
 function newAI(){return{t:rand(0,.5),state:'wander',trait:pick(['fighter','baller','chill','wrecker','explorer','fighter','wrecker','explorer']),wp:null,chatT:rand(15,50),blockT:0,stuck:0,flopT:0,idleT:0,goal:pick(goals),strafe:1}}
 function removeFighter(f){if(f.nid&&NET.byNid.get(f.nid)===f)NET.byNid.delete(f.nid);if(f.flop)unflop(f);dropHeld(f);if(f.model.g.parent)f.model.g.parent.remove(f.model.g);f.tag.remove();const i=fighters.indexOf(f);if(i>=0)fighters.splice(i,1);for(const m of fighters)if(m.owner===f)m.life=0;removePortals(f)}
-function ensureBots(){if(NET.on&&!NET.host)return;const want=NET.on?Math.max(0,settings.bots-Math.max(0,humansOnline()-1)):settings.bots;const bots=fighters.filter(f=>f.bot&&isLocal(f));while(bots.length<want)bots.push(addBot());while(bots.length>want)removeFighter(bots.pop())}
+function ensureBots(){if(MULTI){for(const f of fighters.slice())if(f.bot&&isLocal(f))removeFighter(f);return}if(NET.on&&!NET.host)return;const want=NET.on?Math.max(0,settings.bots-Math.max(0,humansOnline()-1)):settings.bots;const bots=fighters.filter(f=>f.bot&&isLocal(f));while(bots.length<want)bots.push(addBot());while(bots.length>want)removeFighter(bots.pop())}
 function botInput(b,dt){
   const inp=blankInp(),ai=b.ai;if(b.dead)return inp;
   if(b.awakenReady&&Math.random()<dt*.4)inp.press.add('t');

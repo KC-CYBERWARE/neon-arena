@@ -1,12 +1,12 @@
 # Drone Park
 
-A 3D battlegrounds hangout game you play in the browser with your friends. It has 10 fighters, ultimate moves, awakenings, a big city full of buildings you can knock down, soccer, basketball, bowling, cannons, an obby and King of the Hill.
+A 3D battlegrounds hangout game you play in the browser with your friends. This online version has no bots: everyone in the park is a real player. It has 10 fighters, ultimate moves, awakenings, a big city full of buildings you can knock down, soccer, basketball, bowling, cannons, an obby and King of the Hill.
 
 ## How it works
 
 - `server.js` is a small Node server. It hosts the game page and passes messages between players with Socket.io.
 - `public/index.html` is the whole game. Each player's browser runs it.
-- The first person to join is the **host**. Their browser runs the bots and decides when buildings fall. If the host leaves, the next player takes over automatically.
+- The first person to join is the **host**. Their browser decides when buildings fall. If the host leaves, the next player takes over automatically.
 - If the server restarts, everyone's page reloads and rejoins on its own.
 
 ## Run it on Render (free)
